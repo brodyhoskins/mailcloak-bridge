@@ -113,9 +113,9 @@ func TestUnwrapSignature(t *testing.T) {
 	if m.Header.Get("Subject") != "hi" || m.Header.Get("X-Mailcloak-Encryption") != "smime" || m.Header.Get("X-Mailcloak-Decrypted") != "" {
 		t.Errorf("headers lost:\n%s", d.Data)
 	}
-	// The bridge's own fields come last.
-	if n := len(m.Header); n < 3 || !strings.HasPrefix(m.Header[n-1].Name, "X-Mailcloak-") || !strings.HasPrefix(m.Header[n-2].Name, "X-Mailcloak-") {
-		t.Errorf("X-Mailcloak fields are not last:\n%s", m.Header.Bytes())
+	// The bridge's own fields come first.
+	if n := len(m.Header); n < 3 || !strings.HasPrefix(m.Header[0].Name, "X-Mailcloak-") || !strings.HasPrefix(m.Header[1].Name, "X-Mailcloak-") {
+		t.Errorf("X-Mailcloak fields are not first:\n%s", m.Header.Bytes())
 	}
 
 	// A changed signed-only message loses its signature too. It is shown,
