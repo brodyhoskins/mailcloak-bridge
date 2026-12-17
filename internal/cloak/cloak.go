@@ -335,12 +335,11 @@ const (
 // X-Mailcloak-Authentication: auth unless it is "", names a PGP
 // signer by address, and removes Autocrypt fields: the decrypt hook has
 // learned their keys, and a client that learned them too would encrypt
-// its replies, which the bridge refuses. It moves the X-Mailcloak-*
-// fields, which the decrypt hook puts first, to the end of the header, in
-// alphabetical order.
-// The bridge is the last to handle the message, so its fields come after
-// those of the servers before it, and clients that show the header from
-// the top show the sender's fields first.
+// its replies, which the bridge refuses. It puts the X-Mailcloak-*
+// fields at the top of the header, in alphabetical order.
+// The bridge is the last to handle the message, so its fields come before
+// those of the servers before it, as each server adds its Received field
+// and RFC 8601 adds Authentication-Results above the existing fields.
 func (c *Cloak) ownFields(raw []byte, method, auth string) []byte {
 	m, err := mimeutil.Parse(raw)
 	if err != nil {
@@ -367,7 +366,7 @@ func (c *Cloak) ownFields(raw []byte, method, auth string) []byte {
 	slices.SortStableFunc(mine, func(a, b mimeutil.Field) int {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
-	m.Header = append(m.Header.Without(drop), mine...)
+	m.Header = append(mine, m.Header.Without(drop)...)
 	return m.Bytes()
 }
 

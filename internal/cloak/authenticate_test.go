@@ -218,7 +218,7 @@ func TestAuthenticationLabelFrom(t *testing.T) {
 	}
 }
 
-// TestOwnFieldsOrder checks that the bridge's own fields come last, in
+// TestOwnFieldsOrder checks that the bridge's own fields come first, in
 // alphabetical order.
 func TestOwnFieldsOrder(t *testing.T) {
 	w := testworld.New(t, true)
@@ -228,11 +228,13 @@ func TestOwnFieldsOrder(t *testing.T) {
 	hdr, _, _ := bytes.Cut(d.Data, []byte("\r\n\r\n"))
 	var names []string
 	for _, line := range bytes.Split(hdr, []byte("\r\n")) {
-		if name, _, ok := bytes.Cut(line, []byte(":")); ok && bytes.HasPrefix(name, []byte("X-Mailcloak-")) {
-			names = append(names, string(name))
+		name, _, _ := bytes.Cut(line, []byte(":"))
+		if !bytes.HasPrefix(name, []byte("X-Mailcloak-")) {
+			break
 		}
+		names = append(names, string(name))
 	}
-	if !slices.IsSorted(names) || len(names) != 2 {
+	if !slices.IsSorted(names) || len(names) != 2 || bytes.Count(hdr, []byte("X-Mailcloak-")) != 2 {
 		t.Errorf("fields: %v", names)
 	}
 }
