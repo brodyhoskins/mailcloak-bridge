@@ -78,7 +78,7 @@ func (t *transform) Read(ctx context.Context, raw []byte) ([]byte, engine.ReadSt
 			return raw, engine.ReadJunk
 		}
 	}
-	d := t.get().DecryptMessage(ctx, raw)
+	d := t.get().decryptMessage(ctx, raw, stored)
 	if strict && d.Verdict != Hold && onlyFrom(d.Data) != r.From {
 		t.get().Log.Info("imap: crypto mail shows another sender than the one checked", "from", r.From)
 		return raw, engine.ReadJunk
@@ -131,20 +131,21 @@ func isCrypto(raw []byte) bool {
 	})
 }
 
-func (t *transform) Write(_ context.Context, raw []byte) ([]byte, error) {
+func (t *transform) Write(ctx context.Context, raw []byte) ([]byte, error) {
 	if !t.encryptAppends {
 		return raw, nil
 	}
 	c := t.get()
-	out, method, ok, err := c.EncryptToSender(raw)
+	account, _ := engine.LoginFrom(ctx)
+	out, method, ok, err := c.EncryptToOwner(raw, account)
 	switch {
 	case err != nil:
 		return nil, err
 	case ok:
-		c.Log.Info("imap: append: encrypted to sender", "method", method)
+		c.Log.Info("imap: append: encrypted to the owner's key", "method", method)
 		return c.markStored(out), nil
 	}
-	c.Log.Info("imap: append: stored as is (already encrypted, or no key for the sender)")
+	c.Log.Info("imap: append: stored as is (already encrypted, or no private key for the account or the sender)")
 	return raw, nil
 }
 

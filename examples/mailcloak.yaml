@@ -46,8 +46,10 @@ bridge:
                                        # the cache lost it. Needs cache_dir.
 
   # Also encrypt outgoing mail to the sender's own key, and encrypt messages a
-  # client stores (Sent, Drafts) to the sender before they reach the provider.
-  # Then the provider keeps no readable copy, and the bridge decrypts it again.
+  # client stores (Sent, Drafts, mail moved in from another account) before
+  # they reach the provider: to the account's key, else the sender's, if the
+  # bridge has its private key. Then the provider keeps no readable copy, and
+  # the bridge decrypts it again.
   encrypt_to_self: true
 
   # Sender authentication, always strict, with nothing to set. Providers
