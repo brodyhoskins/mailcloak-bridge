@@ -145,6 +145,12 @@ type Decrypted struct {
 
 // DecryptMessage runs the decrypt hook on raw, as mailcloak-decrypt would.
 func (c *Cloak) DecryptMessage(ctx context.Context, raw []byte) Decrypted {
+	return c.decryptMessage(ctx, raw, false)
+}
+
+// decryptMessage is DecryptMessage. stored marks a copy the bridge
+// encrypted itself (HeaderStored), which HeaderEncryption says.
+func (c *Cloak) decryptMessage(ctx context.Context, raw []byte, stored bool) Decrypted {
 	var out []byte
 	sink := pipeline.HandlerFunc(func(_ context.Context, env *pipeline.Envelope) error {
 		out = env.Data
@@ -186,6 +192,8 @@ func (c *Cloak) DecryptMessage(ctx context.Context, raw []byte) Decrypted {
 	}
 	if !decrypted {
 		method = encryptionNone
+	} else if stored {
+		method += "; " + encryptionStored
 	}
 	if r, ok := engine.AuthResultFrom(ctx); ok && r.Status == engine.AuthUnknown {
 		// The label and the keys wait for a stamp, a new one too
@@ -332,11 +340,14 @@ func authLabel(ctx context.Context, final []byte) string {
 
 // HeaderEncryption says how a message reached the provider: "pgp" or
 // "smime" when the bridge decrypted it, encryptionNone when it was not
-// encrypted. It takes the place of the decrypt hook's X-Mailcloak-Decrypted,
-// which plain mail does not get.
+// encrypted. A copy the bridge encrypted itself on APPEND says so with
+// encryptionStored ("pgp; stored"): it is encrypted at rest, and says
+// nothing of how it was sent. It takes the place of the decrypt hook's
+// X-Mailcloak-Decrypted, which plain mail does not get.
 const (
 	HeaderEncryption = "X-Mailcloak-Encryption"
 	encryptionNone   = "none"
+	encryptionStored = "stored"
 )
 
 // ownFields makes the header clients see. It replaces
@@ -426,11 +437,16 @@ func stillEncrypted(raw []byte) bool {
 	return pgp.IsEncrypted(m) || smime.IsEncrypted(m)
 }
 
-// EncryptToSender encrypts raw to its sender's own key, for a copy the
-// client stores on the server (Sent, Drafts). The key comes from the local
-// key directories, in encrypt.prefer order. ok is false, with raw returned
-// unchanged, when the message is already encrypted or the sender has no key.
-func (c *Cloak) EncryptToSender(raw []byte) (out []byte, method string, ok bool, err error) {
+// EncryptToOwner encrypts raw for a copy a client stores on the server
+// (Sent, Drafts, a message moved in from another account), as Thunderbird
+// and Proton store theirs: to the key of the account that stores it, else
+// to the key of its From address. Only a key whose private part the bridge
+// holds counts, so the bridge can always read the copy back; a key in the
+// directory that is only public (a correspondent's) is never used. The key
+// comes from the local key directories, in encrypt.prefer order. ok is
+// false, with raw returned unchanged, when the message is already
+// encrypted or neither address has such a key. account may be "".
+func (c *Cloak) EncryptToOwner(raw []byte, account string) (out []byte, method string, ok bool, err error) {
 	m, err := mimeutil.Parse(raw)
 	if err != nil {
 		return raw, "", false, fmt.Errorf("message could not be parsed: %w", err)
@@ -438,9 +454,11 @@ func (c *Cloak) EncryptToSender(raw []byte) (out []byte, method string, ok bool,
 	if pgp.IsEncrypted(m) || smime.IsEncrypted(m) {
 		return raw, "", false, nil
 	}
-	sender := m.Header.FromAddress()
-	if sender == "" {
-		return raw, "", false, nil
+	var owners []string
+	for _, a := range []string{account, m.Header.FromAddress()} {
+		if a = strings.ToLower(a); a != "" && !slices.Contains(owners, a) {
+			owners = append(owners, a)
+		}
 	}
 	// The Subject is hidden as on mail the bridge sends (RFC 9788), so the
 	// provider does not keep it in the clear either.
@@ -448,23 +466,25 @@ func (c *Cloak) EncryptToSender(raw []byte) (out []byte, method string, ok bool,
 	if c.Encrypt != nil && c.Encrypt.ProtectHeaders {
 		outer, entity = hp.Protect(m)
 	}
-	for _, p := range c.Prefer {
-		switch p {
-		case hooks.MethodPGP:
-			if c.PGP == nil {
-				continue
-			}
-			if k := c.PGP.LocalKey(sender); k != nil {
-				out, err := c.PGP.EncryptEntity(outer, entity, []*openpgp.Entity{k}, "")
-				return out, p, err == nil, err
-			}
-		case hooks.MethodSMIME:
-			if c.SMIME == nil {
-				continue
-			}
-			if cert := c.SMIME.LocalCert(sender); cert != nil {
-				out, err := c.SMIME.EncryptEntity(outer, entity, []*x509.Certificate{cert}, "")
-				return out, p, err == nil, err
+	for _, owner := range owners {
+		for _, p := range c.Prefer {
+			switch p {
+			case hooks.MethodPGP:
+				if c.PGP == nil || !c.PGP.CanSign(owner) {
+					continue
+				}
+				if k := c.PGP.LocalKey(owner); k != nil {
+					out, err := c.PGP.EncryptEntity(outer, entity, []*openpgp.Entity{k}, "")
+					return out, p, err == nil, err
+				}
+			case hooks.MethodSMIME:
+				if c.SMIME == nil || !c.SMIME.CanSign(owner) {
+					continue
+				}
+				if cert := c.SMIME.LocalCert(owner); cert != nil {
+					out, err := c.SMIME.EncryptEntity(outer, entity, []*x509.Certificate{cert}, "")
+					return out, p, err == nil, err
+				}
 			}
 		}
 	}
