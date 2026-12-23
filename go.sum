@@ -1,7 +1,7 @@
 github.com/ProtonMail/go-crypto v1.5.2 h1:cucYnvqcY7UOXVD//mSyjeaPY0SSN3v5cDkYPxumINk=
 github.com/ProtonMail/go-crypto v1.5.2/go.mod h1:/RaSu30DaKO4RY+XdV/ACcCcZkGr7AhUIduq5sjzzCo=
-github.com/brodyhoskins/mailcached v0.0.12 h1:IPsXMU4IOHmAK4UjP63ba1qsPmPh+vkdu4u1+OkPMe0=
-github.com/brodyhoskins/mailcached v0.0.12/go.mod h1:klemglkPWo80Shzvk5qJBMJsEq8FMPc7S8TIdFWDifA=
+github.com/brodyhoskins/mailcached v0.0.13 h1:0FkHt9mgGxXglo8/QcvANH3jRpruLFLtmEGUEhPrgGE=
+github.com/brodyhoskins/mailcached v0.0.13/go.mod h1:klemglkPWo80Shzvk5qJBMJsEq8FMPc7S8TIdFWDifA=
 github.com/brodyhoskins/mailcloak v0.0.6 h1:jRzxOkmGKkaWD3nYnEm7JiPwU3R240lliNeP6dm0HhM=
 github.com/brodyhoskins/mailcloak v0.0.6/go.mod h1:NgDa/1n0xZZwYt83jGef4Tq5Y56vQRAXFzCeTaA0MYk=
 github.com/cloudflare/circl v1.6.5 h1:O64F26HEqNhznd/hrC5KZXVKYuKM2rx4deZDTc4ihQA=
