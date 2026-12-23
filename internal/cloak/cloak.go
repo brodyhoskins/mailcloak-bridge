@@ -27,6 +27,7 @@ import (
 	"github.com/brodyhoskins/mailcloak/dnssec"
 	"github.com/brodyhoskins/mailcloak/fetch"
 	"github.com/brodyhoskins/mailcloak/hooks"
+	"github.com/brodyhoskins/mailcloak/hp"
 	"github.com/brodyhoskins/mailcloak/mimeutil"
 	"github.com/brodyhoskins/mailcloak/pgp"
 	"github.com/brodyhoskins/mailcloak/pipeline"
@@ -441,6 +442,12 @@ func (c *Cloak) EncryptToSender(raw []byte) (out []byte, method string, ok bool,
 	if sender == "" {
 		return raw, "", false, nil
 	}
+	// The Subject is hidden as on mail the bridge sends (RFC 9788), so the
+	// provider does not keep it in the clear either.
+	outer, entity := m.SplitEntity()
+	if c.Encrypt != nil && c.Encrypt.ProtectHeaders {
+		outer, entity = hp.Protect(m)
+	}
 	for _, p := range c.Prefer {
 		switch p {
 		case hooks.MethodPGP:
@@ -448,7 +455,7 @@ func (c *Cloak) EncryptToSender(raw []byte) (out []byte, method string, ok bool,
 				continue
 			}
 			if k := c.PGP.LocalKey(sender); k != nil {
-				out, err := c.PGP.Encrypt(m, []*openpgp.Entity{k}, "")
+				out, err := c.PGP.EncryptEntity(outer, entity, []*openpgp.Entity{k}, "")
 				return out, p, err == nil, err
 			}
 		case hooks.MethodSMIME:
@@ -456,7 +463,7 @@ func (c *Cloak) EncryptToSender(raw []byte) (out []byte, method string, ok bool,
 				continue
 			}
 			if cert := c.SMIME.LocalCert(sender); cert != nil {
-				out, err := c.SMIME.Encrypt(m, []*x509.Certificate{cert}, "")
+				out, err := c.SMIME.EncryptEntity(outer, entity, []*x509.Certificate{cert}, "")
 				return out, p, err == nil, err
 			}
 		}

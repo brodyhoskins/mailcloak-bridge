@@ -389,3 +389,23 @@ func TestStoredCopy(t *testing.T) {
 		t.Fatal("marked without a secret")
 	}
 }
+
+// TestStoredSubjectHidden checks that a copy the bridge encrypts on APPEND
+// hides its Subject behind "[...]" (RFC 9788), as sent mail does, and that
+// clients still read the real one.
+func TestStoredSubjectHidden(t *testing.T) {
+	w := testworld.New(t, true)
+	tr := w.Cloak.Transform(true)
+	draft := []byte("From: " + testworld.Alice + "\r\nTo: " + testworld.Bob + "\r\nSubject: Secret subject\r\n\r\nBody.\r\n")
+	stored, err := tr.Write(context.Background(), draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(stored, []byte("Secret subject")) || !bytes.Contains(stored, []byte("Subject: [...]")) {
+		t.Fatalf("Subject not hidden:\n%s", stored)
+	}
+	out, st := tr.Read(context.Background(), stored)
+	if st != engine.ReadFinal || !bytes.Contains(out, []byte("Subject: Secret subject")) || bytes.Contains(out, []byte("[...]")) {
+		t.Fatalf("status %v, Subject not restored:\n%s", st, out)
+	}
+}
