@@ -359,6 +359,9 @@ func TestStoredCopy(t *testing.T) {
 	if !bytes.Contains(out, []byte("Secret draft.")) || bytes.Contains(out, []byte(cloak.HeaderStored)) {
 		t.Fatalf("stored copy not decrypted, or still marked:\n%s", out)
 	}
+	if !bytes.Contains(out, []byte(cloak.HeaderEncryption+": pgp; stored\r\n")) {
+		t.Fatalf("stored copy not labeled as stored:\n%s", out)
+	}
 
 	end := bytes.IndexByte(stored, '\n') + 1
 	other := w.Cloak
@@ -387,5 +390,83 @@ func TestStoredCopy(t *testing.T) {
 	}
 	if bytes.HasPrefix(plain, []byte(cloak.HeaderStored)) {
 		t.Fatal("marked without a secret")
+	}
+}
+
+// TestStoredSubjectHidden checks that a copy the bridge encrypts on APPEND
+// hides its Subject behind "[...]" (RFC 9788), as sent mail does, and that
+// clients still read the real one.
+func TestStoredSubjectHidden(t *testing.T) {
+	w := testworld.New(t, true)
+	tr := w.Cloak.Transform(true)
+	draft := []byte("From: " + testworld.Alice + "\r\nTo: " + testworld.Bob + "\r\nSubject: Secret subject\r\n\r\nBody.\r\n")
+	stored, err := tr.Write(context.Background(), draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(stored, []byte("Secret subject")) || !bytes.Contains(stored, []byte("Subject: [...]")) {
+		t.Fatalf("Subject not hidden:\n%s", stored)
+	}
+	out, st := tr.Read(context.Background(), stored)
+	if st != engine.ReadFinal || !bytes.Contains(out, []byte("Subject: Secret subject")) || bytes.Contains(out, []byte("[...]")) {
+		t.Fatalf("status %v, Subject not restored:\n%s", st, out)
+	}
+}
+
+// TestEncryptToOwner checks that a stored copy is encrypted to the
+// account's key, else the From address's, and never to a correspondent's
+// public key, which the bridge could not read back.
+func TestEncryptToOwner(t *testing.T) {
+	w := testworld.New(t, true)
+	fromBob := []byte("From: " + testworld.Bob + "\r\nTo: " + testworld.Alice + "\r\nSubject: Hi\r\n\r\nFrom another account.\r\n")
+	fromAlice := []byte("From: " + testworld.Alice + "\r\nTo: " + testworld.Bob + "\r\nSubject: Hi\r\n\r\nSent.\r\n")
+	for _, c := range []struct {
+		name, account string
+		raw           []byte
+		want          bool // encrypted, and readable by the bridge
+	}{
+		{"correspondent's public key only", "", fromBob, false},
+		{"moved in, account key", testworld.Alice, fromBob, true},
+		{"own From", "", fromAlice, true},
+		{"own From, account without a key", "nobody@corp.example", fromAlice, true},
+	} {
+		out, _, ok, err := w.Cloak.EncryptToOwner(c.raw, c.account)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if ok != c.want {
+			t.Errorf("%s: encrypted %v, want %v", c.name, ok, c.want)
+			continue
+		}
+		if !ok {
+			if !bytes.Equal(out, c.raw) {
+				t.Errorf("%s: changed without encrypting", c.name)
+			}
+			continue
+		}
+		if d := w.Cloak.DecryptMessage(context.Background(), out); d.Verdict == cloak.Hold {
+			t.Errorf("%s: the bridge cannot read its own copy", c.name)
+		}
+	}
+}
+
+// TestWriteUsesAccount checks that an APPEND of a message from someone
+// else is encrypted to the key of the account that stores it.
+func TestWriteUsesAccount(t *testing.T) {
+	w := testworld.New(t, true)
+	tr := w.Cloak.Transform(true)
+	fromBob := []byte("From: " + testworld.Bob + "\r\nTo: " + testworld.Alice + "\r\nSubject: Hi\r\n\r\nFrom another account.\r\n")
+	out, err := tr.Write(engine.WithLogin(context.Background(), testworld.Alice), fromBob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(out, fromBob) {
+		t.Fatal("not encrypted to the account's key")
+	}
+	if d := w.Cloak.DecryptMessage(context.Background(), out); d.Verdict == cloak.Hold || !bytes.Contains(d.Data, []byte("From another account.")) {
+		t.Fatalf("the bridge cannot read its own copy:\n%s", d.Data)
+	}
+	if out, _ := tr.Write(context.Background(), fromBob); !bytes.Equal(out, fromBob) {
+		t.Fatal("encrypted without an account key")
 	}
 }
