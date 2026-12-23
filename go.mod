@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/ProtonMail/go-crypto v1.5.2
-	github.com/brodyhoskins/mailcached v0.0.12
+	github.com/brodyhoskins/mailcached v0.0.13
 	github.com/brodyhoskins/mailcloak v0.0.6
 	github.com/emersion/go-imap/v2 v2.0.0-beta.10
 	github.com/emersion/go-smtp v0.26.0
