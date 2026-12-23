@@ -333,3 +333,59 @@ func TestLiveLookupFailed(t *testing.T) {
 		t.Fatal("no recheck after a failed lookup")
 	}
 }
+
+// TestStoredCopy checks that a copy the bridge encrypted on APPEND, back
+// as new mail without a verdict (Dovecot's lazy_expunge copies deleted
+// drafts), is shown decrypted and not sent to Junk, and that a forged or
+// altered HeaderStored does not exempt a message.
+func TestStoredCopy(t *testing.T) {
+	w := testworld.New(t, true)
+	w.Cloak.StoredKey = bytes.Repeat([]byte{7}, 32)
+	tr := w.Cloak.Transform(true)
+	draft := []byte("From: " + testworld.Alice + "\r\nTo: " + testworld.Bob + "\r\nSubject: Draft\r\nMessage-ID: <d@corp.example>\r\n\r\nSecret draft.\r\n")
+	stored, err := tr.Write(context.Background(), draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(stored, []byte(cloak.HeaderStored+": ")) {
+		t.Fatalf("append not marked: %.80q", stored)
+	}
+	noVerdict := engine.WithAuthResult(context.Background(), engine.AuthResult{New: true, Status: engine.AuthUnknown,
+		Reason: "no verdict from the provider"})
+	out, st := tr.Read(noVerdict, stored)
+	if st == engine.ReadDefer || st == engine.ReadJunk || st == engine.ReadHold {
+		t.Fatalf("stored copy: status %v, want it shown", st)
+	}
+	if !bytes.Contains(out, []byte("Secret draft.")) || bytes.Contains(out, []byte(cloak.HeaderStored)) {
+		t.Fatalf("stored copy not decrypted, or still marked:\n%s", out)
+	}
+
+	end := bytes.IndexByte(stored, '\n') + 1
+	other := w.Cloak
+	other2 := *other
+	other2.StoredKey = bytes.Repeat([]byte{8}, 32)
+	for _, c := range []struct {
+		name string
+		tr   engine.Transform
+		raw  []byte
+	}{
+		{"altered body", tr, append(slices.Clone(stored[:len(stored)-4]), "AAA\n"...)},
+		{"forged tag", tr, append([]byte(cloak.HeaderStored+": AAAA\r\n"), stored[end:]...)},
+		{"tag not first", tr, append([]byte("Received: x\r\n"), stored...)},
+		{"another bridge's secret", other2.Transform(true), stored},
+	} {
+		if _, st := c.tr.Read(noVerdict, c.raw); st != engine.ReadDefer {
+			t.Errorf("%s: status %v, want %v", c.name, st, engine.ReadDefer)
+		}
+	}
+	// Without a secret, appends are not marked.
+	none := *other
+	none.StoredKey = nil
+	plain, err := none.Transform(true).Write(context.Background(), draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.HasPrefix(plain, []byte(cloak.HeaderStored)) {
+		t.Fatal("marked without a secret")
+	}
+}

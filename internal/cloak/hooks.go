@@ -50,14 +50,18 @@ func (*transform) Changes(textproto.MIMEHeader) bool { return true }
 // provider's new one too. When DNS failed, it is held until a verdict.
 // With a failing verdict (strictFail), or when unwrapping it shows another
 // From than the one checked, it goes to Junk. A message the user moved
-// back is shown, but its keys are not learned (harvest).
+// back is shown, but its keys are not learned (harvest). So is a copy the
+// bridge stored itself (HeaderStored), which loses that field.
 func (t *transform) Read(ctx context.Context, raw []byte) ([]byte, engine.ReadStatus) {
 	r, ok := engine.AuthResultFrom(ctx)
 	if ok && (r.Learning || lookupFailed(r)) && t.learning != nil {
 		// Read again later: Live.Watch rechecks.
 		t.learning.Store(true)
 	}
-	strict := ok && r.New && !r.Rescued && isCrypto(raw)
+	// A copy the bridge encrypted on APPEND (stored.go) has no verdict,
+	// and needs none.
+	raw, stored := t.get().unmarkStored(raw)
+	strict := ok && r.New && !r.Rescued && !stored && isCrypto(raw)
 	if strict {
 		switch {
 		case lookupFailed(r):
@@ -138,7 +142,7 @@ func (t *transform) Write(_ context.Context, raw []byte) ([]byte, error) {
 		return nil, err
 	case ok:
 		c.Log.Info("imap: append: encrypted to sender", "method", method)
-		return out, nil
+		return c.markStored(out), nil
 	}
 	c.Log.Info("imap: append: stored as is (already encrypted, or no key for the sender)")
 	return raw, nil
