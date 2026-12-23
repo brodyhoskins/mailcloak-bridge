@@ -50,6 +50,9 @@ type Cloak struct {
 	// itself, not in the decrypt hook: an Autocrypt key is learned only
 	// from mail that passed sender authentication (harvest).
 	Harvest *discover.Harvester
+	// StoredKey is the HMAC secret for HeaderStored (stored.go); nil
+	// without state_dir.
+	StoredKey []byte
 
 	pgpPublic openpgp.EntityList // the PGP key directory, to verify signatures
 }
@@ -63,6 +66,11 @@ func New(cfg *config.Config, encryptToSelf bool, log *slog.Logger) (*Cloak, erro
 	c := &Cloak{PGP: p, SMIME: s, Prefer: cfg.Encrypt.Prefer, Log: log}
 	if c.pgpPublic, err = loadPGPPublic(cfg.Keys.PGP.Dir); err != nil {
 		return nil, err
+	}
+	if cfg.StateDir != "" {
+		if c.StoredKey, err = loadStoredKey(cfg.StateDir); err != nil {
+			return nil, fmt.Errorf("state_dir: %w", err)
+		}
 	}
 
 	e := cfg.Encrypt
